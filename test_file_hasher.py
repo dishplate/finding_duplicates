@@ -44,7 +44,9 @@ class CsvGroupingTests(unittest.TestCase):
                 {row["sha256"] for row in rows[:4]},
                 {hashlib.sha256(b"alpha").hexdigest(), hashlib.sha256(b"beta").hexdigest()},
             )
+            self.assertEqual([row["duplicate"] for row in rows[:4]], ["duplicate"] * 4)
             self.assertEqual(rows[4]["file_name"], "unique.txt")
+            self.assertEqual([row["duplicate"] for row in rows[4:]], [""] * 3)
             self.assertEqual([row["error"] for row in rows[5:]], ["read error"] * 2)
 
     def test_empty_inventory_writes_header(self):

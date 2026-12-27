@@ -2,7 +2,7 @@
 """Recursively hash files and write the inventory to a CSV file.
 
 Files with matching SHA-256 hashes appear together first, followed by unique files
-and then files that could not be hashed.
+and then files that could not be hashed. Every matching file is marked "duplicate".
 
 Compatible with Python 3.8.15. No third-party packages are required.
 
@@ -22,7 +22,7 @@ import sys
 from typing import Iterator, Optional, Tuple
 
 CHUNK_SIZE = 1024 * 1024
-HEADERS = ("file_path", "file_name", "sha256", "size_bytes", "error")
+HEADERS = ("file_path", "file_name", "sha256", "size_bytes", "error", "duplicate")
 
 
 def sha256_file(path: str) -> Tuple[Optional[str], Optional[int], Optional[str]]:
@@ -75,7 +75,9 @@ def write_csv(rows: list, output_path: str) -> None:
     with open(output_path, "w", newline="", encoding="utf-8") as output:
         writer = csv.writer(output)
         writer.writerow(HEADERS)
-        writer.writerows(rows)
+        for row in rows:
+            marker = "duplicate" if row[2] and counts[row[2]] > 1 else ""
+            writer.writerow((*row, marker))
 
 
 def collect(root: str, output_path: str, follow_symlinks: bool) -> list:
