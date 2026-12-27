@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Recursively hash files and write the inventory to a CSV file.
 
+Files with matching SHA-256 hashes appear together first, followed by unique files
+and then files that could not be hashed.
+
 Compatible with Python 3.8.15. No third-party packages are required.
 
 Example:
@@ -11,6 +14,7 @@ Example:
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import csv
 import hashlib
 import os
@@ -18,12 +22,12 @@ import sys
 from typing import Iterator, Optional, Tuple
 
 CHUNK_SIZE = 1024 * 1024
-HEADERS = ("file_path", "file_name", "md5", "size_bytes", "error")
+HEADERS = ("file_path", "file_name", "sha256", "size_bytes", "error")
 
 
-def md5_file(path: str) -> Tuple[Optional[str], Optional[int], Optional[str]]:
+def sha256_file(path: str) -> Tuple[Optional[str], Optional[int], Optional[str]]:
     """Return (hex digest, size in bytes, error message)."""
-    hasher = hashlib.md5()
+    hasher = hashlib.sha256()
     size = 0
     try:
         with open(path, "rb") as handle:
@@ -56,6 +60,15 @@ def iter_files(root: str, follow_symlinks: bool) -> Iterator[str]:
 
 
 def write_csv(rows: list, output_path: str) -> None:
+    counts = Counter(row[2] for row in rows if row[2])
+    rows = sorted(
+        rows,
+        key=lambda row: (
+            0 if row[2] and counts[row[2]] > 1 else 1 if row[2] else 2,
+            row[2],
+            row[0],
+        ),
+    )
     parent = os.path.dirname(os.path.abspath(output_path))
     if parent and not os.path.isdir(parent):
         os.makedirs(parent)
@@ -73,7 +86,7 @@ def collect(root: str, output_path: str, follow_symlinks: bool) -> list:
         abs_path = os.path.abspath(path)
         if abs_path == output_abs:
             continue
-        digest, size, error = md5_file(abs_path)
+        digest, size, error = sha256_file(abs_path)
         rows.append(
             (
                 abs_path,
@@ -92,7 +105,7 @@ def collect(root: str, output_path: str, follow_symlinks: bool) -> list:
 def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Recursively list files, compute an MD5 hash for each, "
+            "Recursively list files, compute a SHA-256 hash for each, "
             "and export the results to a CSV file."
         )
     )
