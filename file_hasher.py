@@ -10,10 +10,12 @@ Scan errors are reported in the CSV and on stderr; an incomplete scan exits with
 status 1. Directory symlinks are not followed. With --follow-symlinks, file links
 can point outside the scanned folder.
 
-Existing output files are overwritten without confirmation, including the target
-of an output symlink. Choose the output path carefully. Reading may update access
-times or download cloud-only files. The CSV contains full paths and may contain
-personal information.
+By default, the CSV is created in the current directory with a timestamped,
+unique filename. An explicitly specified output file is overwritten without
+confirmation, including the target of an output symlink. Previous reports inside
+the scanned folder are included in later scans. Reading may update access times
+or download cloud-only files. The CSV contains full paths and may contain personal
+information.
 
 The CSV preserves Linux filenames, including undecodable bytes, using UTF-8 with
 surrogateescape. Such output may not be valid UTF-8 for strict readers. In Python,
@@ -33,6 +35,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import csv
+from datetime import datetime
 import hashlib
 import os
 import stat
@@ -94,8 +97,12 @@ def iter_files(
                 yield path
 
 
-def check_output(output_path: str) -> None:
+def check_output(output_path: Optional[str]) -> None:
     """Check output access without truncating an existing file."""
+    if output_path is None:
+        with tempfile.TemporaryFile(dir=os.getcwd()):
+            pass
+        return
     parent = os.path.dirname(os.path.abspath(output_path))
     if not os.path.isdir(parent):
         os.makedirs(parent)
@@ -110,7 +117,7 @@ def check_output(output_path: str) -> None:
             os.close(fd)
 
 
-def write_csv(rows: list, output_path: str) -> None:
+def write_csv(rows: list, output_path: Optional[str]) -> str:
     counts = Counter(row[2] for row in rows if row[2])
     rows = sorted(
         rows,
@@ -120,21 +127,40 @@ def write_csv(rows: list, output_path: str) -> None:
             row[0],
         ),
     )
-    parent = os.path.dirname(os.path.abspath(output_path))
-    if parent and not os.path.isdir(parent):
-        os.makedirs(parent)
-    with open(
-        output_path, "w", newline="", encoding="utf-8", errors="surrogateescape"
-    ) as output:
+    if output_path is None:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        suffix = 0
+        while True:
+            extra = "_{0}".format(suffix) if suffix else ""
+            output_path = "file_hashes_{0}{1}.csv".format(timestamp, extra)
+            try:
+                output = open(
+                    output_path, "x", newline="", encoding="utf-8",
+                    errors="surrogateescape",
+                )
+            except FileExistsError:
+                suffix += 1
+            else:
+                break
+    else:
+        parent = os.path.dirname(os.path.abspath(output_path))
+        if parent and not os.path.isdir(parent):
+            os.makedirs(parent)
+        output = open(
+            output_path, "w", newline="", encoding="utf-8",
+            errors="surrogateescape",
+        )
+    with output:
         writer = csv.writer(output)
         writer.writerow(HEADERS)
         for row in rows:
             marker = "duplicate" if row[2] and counts[row[2]] > 1 else ""
             writer.writerow((*row, marker))
+    return output_path
 
 
-def collect(root: str, output_path: str, follow_symlinks: bool) -> list:
-    output_abs = os.path.abspath(output_path)
+def collect(root: str, output_path: Optional[str], follow_symlinks: bool) -> list:
+    output_abs = os.path.abspath(output_path) if output_path is not None else None
     rows = []
     count = 0
 
@@ -180,8 +206,7 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     parser.add_argument(
         "-o",
         "--output",
-        default="file_hashes.csv",
-        help="CSV file to write (default: file_hashes.csv).",
+        help="CSV file to write (default: timestamped file in the current directory).",
     )
     parser.add_argument(
         "--follow-symlinks",
@@ -219,14 +244,14 @@ def main(argv: Optional[list] = None) -> int:
         rows = collect(root, args.output, args.follow_symlinks)
 
     try:
-        write_csv(rows, args.output)
+        output_path = write_csv(rows, args.output)
     except OSError as exc:
         print("Cannot write output: {0}".format(exc), file=sys.stderr)
         return 1
     incomplete = any(row[4] for row in rows)
     print(
         "Wrote {0} row(s) to {1}{2}".format(
-            len(rows), os.path.abspath(args.output), " (incomplete scan)" if incomplete else ""
+            len(rows), os.path.abspath(output_path), " (incomplete scan)" if incomplete else ""
         ),
         file=sys.stderr,
     )

@@ -241,6 +241,50 @@ class ScanReliabilityTests(unittest.TestCase):
                 self.assertEqual(file_hasher.main([temp, "-o", str(output)]), 1)
             self.assertIn("output failed", stderr.getvalue())
 
+    def test_default_reports_use_unique_timestamped_names(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / "scan"
+            root.mkdir()
+            (root / "input").write_bytes(b"content")
+            target = Path(temp) / "existing"
+            target.write_text("do not overwrite", encoding="utf-8")
+            timestamp = "20261227_020000_123456"
+            collision = root / ("file_hashes_" + timestamp + ".csv")
+            collision.symlink_to(target)
+            first = root / ("file_hashes_" + timestamp + "_1.csv")
+            second = root / ("file_hashes_" + timestamp + "_2.csv")
+            original_cwd = os.getcwd()
+            try:
+                os.chdir(root)
+                with patch.object(file_hasher, "datetime") as clock, \
+                     redirect_stderr(io.StringIO()):
+                    clock.now.return_value.strftime.return_value = timestamp
+                    self.assertEqual(file_hasher.main([str(root)]), 0)
+                    original_report = first.read_bytes()
+                    self.assertEqual(file_hasher.main([str(root)]), 0)
+            finally:
+                os.chdir(original_cwd)
+
+            self.assertTrue(collision.is_symlink())
+            self.assertEqual(target.read_text(encoding="utf-8"), "do not overwrite")
+            self.assertEqual(first.read_bytes(), original_report)
+            with first.open(encoding="utf-8", newline="") as stream:
+                self.assertEqual([row["file_name"] for row in csv.DictReader(stream)],
+                                 ["input"])
+            with second.open(encoding="utf-8", newline="") as stream:
+                self.assertEqual({row["file_name"] for row in csv.DictReader(stream)},
+                                 {"input", first.name})
+
+    def test_default_output_access_is_checked_before_scanning(self):
+        with tempfile.TemporaryDirectory() as temp:
+            with patch.object(file_hasher.tempfile, "TemporaryFile",
+                              side_effect=PermissionError("output denied")), \
+                 patch.object(file_hasher, "collect") as collect, \
+                 redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(file_hasher.main([temp]), 1)
+            collect.assert_not_called()
+            self.assertIn("output denied", stderr.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()
