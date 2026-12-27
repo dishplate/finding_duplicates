@@ -1,33 +1,21 @@
 #!/usr/bin/env python3
-"""Recursively hash files and write the inventory to an Excel workbook.
+"""Recursively hash files and write the inventory to a CSV file.
 
-Compatible with Python 3.8.15. Requires openpyxl:
-
-    pip install openpyxl
+Compatible with Python 3.8.15. No third-party packages are required.
 
 Example:
 
-    python hash_files_to_excel.py /path/to/folder -o file_hashes.xlsx
+    python file_hasher.py /path/to/folder -o file_hashes.csv
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import os
 import sys
 from typing import Iterator, Optional, Tuple
-
-try:
-    from openpyxl import Workbook
-    from openpyxl.styles import Font
-    from openpyxl.utils import get_column_letter
-except ImportError:
-    sys.stderr.write(
-        "openpyxl is required. Install it with: pip install openpyxl\n"
-    )
-    sys.exit(1)
-
 
 CHUNK_SIZE = 1024 * 1024
 HEADERS = ("file_path", "file_name", "md5", "size_bytes", "error")
@@ -67,28 +55,14 @@ def iter_files(root: str, follow_symlinks: bool) -> Iterator[str]:
                 yield path
 
 
-def write_workbook(rows: list, output_path: str) -> None:
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "file_hashes"
-    sheet.append(list(HEADERS))
-    for cell in sheet[1]:
-        cell.font = Font(bold=True)
-
-    for row in rows:
-        sheet.append(list(row))
-
-    sheet.freeze_panes = "A2"
-    sheet.auto_filter.ref = "A1:E{0}".format(max(sheet.max_row, 1))
-
-    widths = (80, 40, 34, 14, 40)
-    for index, width in enumerate(widths, start=1):
-        sheet.column_dimensions[get_column_letter(index)].width = width
-
+def write_csv(rows: list, output_path: str) -> None:
     parent = os.path.dirname(os.path.abspath(output_path))
     if parent and not os.path.isdir(parent):
         os.makedirs(parent)
-    workbook.save(output_path)
+    with open(output_path, "w", newline="", encoding="utf-8") as output:
+        writer = csv.writer(output)
+        writer.writerow(HEADERS)
+        writer.writerows(rows)
 
 
 def collect(root: str, output_path: str, follow_symlinks: bool) -> list:
@@ -119,7 +93,7 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Recursively list files, compute an MD5 hash for each, "
-            "and export the results to an Excel file."
+            "and export the results to a CSV file."
         )
     )
     parser.add_argument(
@@ -129,8 +103,8 @@ def parse_args(argv: Optional[list] = None) -> argparse.Namespace:
     parser.add_argument(
         "-o",
         "--output",
-        default="file_hashes.xlsx",
-        help="Excel file to write (default: file_hashes.xlsx).",
+        default="file_hashes.csv",
+        help="CSV file to write (default: file_hashes.csv).",
     )
     parser.add_argument(
         "--follow-symlinks",
@@ -149,7 +123,7 @@ def main(argv: Optional[list] = None) -> int:
 
     print("Scanning {0}".format(root), file=sys.stderr)
     rows = collect(root, args.output, args.follow_symlinks)
-    write_workbook(rows, args.output)
+    write_csv(rows, args.output)
     print(
         "Wrote {0} file(s) to {1}".format(len(rows), os.path.abspath(args.output)),
         file=sys.stderr,
