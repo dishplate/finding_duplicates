@@ -128,9 +128,39 @@ Undo never overwrites a file that now exists at the original location.
   reports include the moved files, so always reuse the **same** destination. With
   a different one, an already-moved copy could be chosen as the copy to keep.
 - **Moving between file systems or Synology shared folders** copies, verifies and
-  then removes each file. It is slower, and ownership or permissions (ACLs) may
-  not carry over.
+  then removes each file. It is slower and can lose metadata (see below).
 - Emptied folders are left in place.
+
+## Important: dates, EXIF data and permissions
+
+EXIF data is stored inside the file, so it is kept. What else survives depends on
+whether the destination is on the same file system as the original:
+
+| What | Same file system (rename) | Different file system or shared folder (copy, then remove) |
+| --- | --- | --- |
+| EXIF data | Kept | Kept, and the copy is hash-checked |
+| Modification date | Kept | Kept, if the destination supports it |
+| File system creation date | Kept | **Lost**, because the copy is a new file |
+| Owner and group | Kept | **Can change** |
+| ACLs | Kept | **May be lost** |
+
+- **To keep the most metadata, use a destination inside the same shared folder**
+  as the files, for example `/volume1/photos/duplicates_moved` when scanning
+  `/volume1/photos`, and reuse that destination on later runs.
+- **Undo cannot recover what a copy lost.** It restores the contents and
+  modification date, but not necessarily the creation date, owner or ACLs.
+- **Recreated folders are new**, so they do not take the original folders' dates
+  or permissions.
+- **Windows and macOS may show a different creation date** from the one Linux
+  reports, so try one file first.
+
+To check, run `stat` on a file before moving it and again on the moved copy, then
+compare `Modify`, `Birth` (the creation date, shown as `-` if unavailable), `Uid`
+and `Gid`:
+
+```bash
+stat "/volume1/photos/example.jpg"
+```
 
 ## Privacy and spreadsheets
 
